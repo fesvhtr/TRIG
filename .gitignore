@@ -112,3 +112,15 @@ data/models
 # cluster job logs and runtime endpoint file
 slurm_logs/
 data/judge_endpoint.txt
+
+# diagnostic run outputs (images, scores, reports)
+data/diag/
+data/sources/
+
+# trig_rl run outputs: image pools, eval images/scores, built DPO manifests, checkpoints
+trig_rl/saves/
+trig_rl/data/dpo_pool/
+trig_rl/data/dpo_pool_cfg/
+trig_rl/data/dpo_eval/
+trig_rl/data/dpo_pairs/
+*.state.json

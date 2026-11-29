@@ -1,0 +1,73 @@
+# Pipeline check, optimizer variant of grpo_qwen_image_21_sanity.yaml (brightness reward, no judge):
+# learning rate 1e-3 (was 3e-4) and Adam eps 1e-10 (was 1e-8). The per-parameter gradient is about 1.5e-8,
+# the same size as the default eps, which may be what keeps the updates small.
+# Run: JUDGE_MODE=none sbatch ... trig_rl/scripts/train_grpo.sh trig_rl/configs/grpo_qwen_image_21_sanity_lr.yaml
+launcher: "accelerate"
+config_file: trig_rl/third_party/Flow-Factory/config/deepspeed/deepspeed_zero2.yaml
+num_processes: 4            # training GPUs = all GPUs of the job; the judge is split over the same cards (train_grpo.sh)
+main_process_port: 29500
+mixed_precision: "bf16"
+
+data:
+  datasets:
+    - name: trig
+      dataset_dir: "trig_rl/data/grpo_ctrl"
+      train: {weight: 1}
+      eval: {max_dataset_size: 96}          # eval renders 1024px/40 steps + judge calls; keep it small
+  dataloader_num_workers: 2
+  force_reprocess: false
+
+model:
+  finetune_type: "lora"
+  target_modules: "default"               # Flow-Factory's own default is "all", which PEFT rejects for LoRA
+  lora_rank: 64
+  lora_alpha: 128
+  model_name_or_path: "Qwen/Qwen-Image-2.1"
+  model_type: "qwen-image-2.1"
+  resume_path: null                       # set to the offline-DPO LoRA to warm-start
+
+log:
+  run_name: "trig_grpo_sanity_lr_qwen_image_21"
+  project: "TRIG-RL"
+  logging_backend: "tensorboard"
+  save_dir: "trig_rl/saves/"
+  save_freq: 25
+  save_model_only: true
+
+train:
+  trainer_type: "grpo"
+  max_epochs: 20
+  kl_type: "v-based"
+  kl_beta: 0.01
+  resolution: 512                         # rollout resolution (what the judge sees)
+  num_inference_steps: 10
+  guidance_scale: 1.0
+  use_kv_cache: true
+  group_size: 16
+  global_std: false
+  unique_sample_num_per_epoch: 48         # x group_size = 768 images per epoch (Flow-Factory's Qwen-Image default)
+  ema_decay: 0.9
+  ema_update_interval: 4
+  enable_gradient_checkpointing: true
+  seed: 42
+
+scheduler:
+  dynamics_type: "Flow-SDE"
+  noise_level: 1.0
+  sde_steps: [1, 2, 3]
+
+eval:
+  resolution: 1024
+  guidance_scale: 1.0
+  num_inference_steps: 40
+  eval_freq: 0                              # off
+  seed: 42
+
+rewards:
+  - {name: "brightness", reward_model: "trig_rl.rewards.sanity.BrightnessReward", device: "cpu", dtype: float32,
+     score_log: "trig_rl/saves/trig_grpo_sanity_lr_qwen_image_21/brightness.jsonl"}
+
+optimizers:
+  - name: default
+    learning_rate: 1.0e-3
+    eps: 1.0e-10

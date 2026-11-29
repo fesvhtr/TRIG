@@ -4,7 +4,7 @@
 REPO_DIR=/dpc/kuin0164/zsc/TRIG
 VENVS=/dpc/kuin0164/zsc/venv
 
-trig_env() {  # trig_env <venv name: llm | t2i | jev | ff>
+trig_env() {  # trig_env <venv name: llm | trvg | jev | ff>
   module load intel_h200_gpu; module load cuda/13.0; module load gcc/14.1.0
   source "$VENVS/$1/bin/activate"
   export HF_HOME=/dpc/kuin0164/zsc/hf_home HF_HUB_CACHE=/dpc/kuin0164/zsc/hf_home/hub HF_HUB_DISABLE_XET=1
@@ -17,7 +17,8 @@ trig_env() {  # trig_env <venv name: llm | t2i | jev | ff>
 
 free_port() { echo $((20000 + ${SLURM_JOB_ID:-$$} % 20000)); }   # unique per job; jobs may share a node
 
-snapshot_dir() {  # snapshot_dir <repo id> -> local snapshot path (downloads only if missing)
+snapshot_dir() {  # snapshot_dir <repo id or local dir> -> local snapshot path (downloads only if missing)
+  [[ -d "$1" ]] && { echo "$1"; return 0; }
   python - "$1" <<'PY'
 import sys
 from huggingface_hub import snapshot_download
@@ -28,20 +29,19 @@ except Exception:
 PY
 }
 
-start_vllm_judge() {  # start_vllm_judge <model> <port> <log>  (sets SERVER_PID)
+start_vllm_judge() {  # start_vllm_judge <model> <port> <log>  (sets SERVER_PID; VLLM_JUDGE_FLAGS adds flags,
+                      # VLLM_GPU_UTIL is the share of each visible GPU the server may take, default 0.90)
   vllm serve "$1" --host 127.0.0.1 --port "$2" --dtype bfloat16 --max-model-len 32768 \
-    --gpu-memory-utilization 0.90 --limit-mm-per-prompt '{"image": 2}' --served-model-name "$1" > "$3" 2>&1 &
+    --gpu-memory-utilization "${VLLM_GPU_UTIL:-0.90}" --limit-mm-per-prompt '{"image": 2}' --served-model-name "$1" ${VLLM_JUDGE_FLAGS:-} > "$3" 2>&1 &
   SERVER_PID=$!
 }
 
-start_jev() {  # start_jev <model> <port> <log>  (JEV's own vLLM server with /v1/decide; sets SERVER_PID)
-  local dir; dir="$(snapshot_dir "$1")"
-  python "$dir/serve_decide.py" --model "$dir" --served-model-name "$1" \
-    --enable-lora --max-lora-rank 32 --lora-modules jev-decision="$dir/adapter_vllm" \
-    --logprobs-mode processed_logprobs --max-model-len 32768 --enable-prefix-caching --mamba-cache-mode align \
-    --limit-mm-per-prompt '{"image": 2}' --max-num-seqs 8 --trust-request-chat-template \
-    --gpu-memory-utilization 0.90 --host 127.0.0.1 --port "$2" > "$3" 2>&1 &
-  SERVER_PID=$!
+# Qwen3.8-27B, the TRIG judge (protocol criteria). Read from the shared cache, owned by another account
+# (read-only here). Served from venv/jev (vLLM 0.31).
+QWEN_27B_CACHE=/dpc/kuin0164/hf_home/hub/models--Qwen--Qwen3.8-27B
+qwen_27b_dir() { echo "$QWEN_27B_CACHE/snapshots/$(cat "$QWEN_27B_CACHE/refs/main")"; }
+start_qwen_judge() {  # start_qwen_judge <model dir> <port> <log>  (sets SERVER_PID)
+  VLLM_JUDGE_FLAGS="--enable-prefix-caching --mamba-cache-mode align ${VLLM_JUDGE_EXTRA:-}" start_vllm_judge "$@"
 }
 
 wait_healthy() {  # wait_healthy <port> <pid> <log> [max_tries=180]

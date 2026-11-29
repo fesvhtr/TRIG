@@ -1,6 +1,6 @@
 """Stratified sample of TRIG text-to-image prompts for the dimension diagnostic.
 
-Drops every subset that involves the excluded dimensions (trig.config_judge_v2.EXCLUDED_DIMS) and takes
+Drops every subset that involves the excluded dimensions (trig.dimensions.EXCLUDED_DIMS) and takes
 `--per-pair` prompts from each remaining dimension pair with a fixed seed.
 
     python scripts/diag/sample_prompts.py --per-pair 7 --out data/diag/prompts.jsonl
@@ -15,7 +15,7 @@ from collections import defaultdict
 from datasets import load_dataset
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from trig.config_judge_v2 import EXCLUDED_DIMS  # noqa: E402
+from trig.dimensions import EXCLUDED_DIMS  # noqa: E402
 
 
 def subset_of(row):

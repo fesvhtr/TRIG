@@ -75,7 +75,7 @@ vllm serve Qwen/Qwen3.5-9B --port 8000 --host 0.0.0.0 --dtype bfloat16 --max-mod
 `TRIG_JUDGE_ENDPOINT` overrides the `endpoint` field of every `trig_api` metric, so yaml files do not need to be edited per node. Rating tokens are matched by prefix, so the metric is robust to tokenizer differences (e.g. `terr|ible` vs `ter|rible`).
 
 ### 2026 generation models
-`qwen_image_21`, `qwen_image_21_turbo`, `flux2_dev`, `flux2_klein_base_9b`, `flux2_klein_9b`, `zimage_base` (see `doc/support_list.md`). They require diffusers from git main and transformers>=5.17; on the cluster use `/dpc/kuin0164/zsc/venv/t2i`. Smoke test: `sbatch scripts/slurm/smoke_gen.sh zimage_base flux2_klein_base_9b qwen_image_21`.
+`qwen_image_21`, `qwen_image_21_turbo`, `flux2_dev`, `flux2_klein_base_9b`, `flux2_klein_9b`, `zimage_base` (see `doc/support_list.md`). They require diffusers from git main and transformers>=5.17; on the cluster use `/dpc/kuin0164/zsc/venv/trvg`. Smoke test: `sbatch scripts/slurm/smoke_gen.sh zimage_base flux2_klein_base_9b qwen_image_21`.
 
 ## Getting Started
 ### Auto Evaluation pipeline on TRIG Benchmark

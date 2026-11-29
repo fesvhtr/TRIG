@@ -21,6 +21,7 @@ AVAILABLE_Model = {
     'zimage': 'text_to_image_models.ZImageModel',
     # 2026 refresh (t2i env: diffusers main + transformers>=5.17)
     'qwen_image_21': 'text_to_image_models.QwenImage21Model',
+    'qwen_image_21_lora': 'text_to_image_models.QwenImage21LoRAModel',   # needs TRIG_LORA
     'qwen_image_21_turbo': 'text_to_image_models.QwenImage21TurboModel',
     'flux2_dev': 'text_to_image_models.Flux2DevModel',
     'flux2_klein_9b': 'text_to_image_models.Flux2Klein9BModel',

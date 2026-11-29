@@ -13,9 +13,16 @@ YAML (dotted path; TRIG root on PYTHONPATH):
   rewards:
     - name: trig_pareto
       reward_model: trig_rl.rewards.trig_judge.TRIGParetoGroupReward
-      api_base_url: http://127.0.0.1:8000/v1/     # or env TRIG_JUDGE_ENDPOINT
-      vlm_model: Qwen/Qwen3.5-9B                   # or env TRIG_JUDGE_MODEL
-      protocol: v2
+      api_base_url: http://127.0.0.1:8000/v1/      # or env TRIG_JUDGE_ENDPOINT (model: TRIG_JUDGE_MODEL)
+      protocol: criteria                           # default; any trig.judge protocol works
+      max_side: 448                                # downscale before judging (default 448)
+      dtm: trig_rl/data/dtm.json                   # optional: combine the two scores as percentiles of
+                                                   # their dimension (the DTM's reference scale)
+      online_dtm: true                             # optional: re-estimate the DTM from the rollout groups
+                                                   # (rewards/online_dtm.py); set on ONE training reward only
+      online_state: trig_rl/saves/<run>/online_dtm # state prefix (default: next to score_log)
+      window_groups: 32                            # groups (prompts) kept per pair
+      prior_n: 64                                  # weight of the static DTM, in images
       score_log: trig_rl/saves/<run>/judge_scores.jsonl   # optional per-sample log
 """
 from __future__ import annotations
@@ -37,9 +44,10 @@ from flow_factory.rewards.abc import GroupwiseRewardModel, PointwiseRewardModel,
 _TRIG_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _TRIG_ROOT not in sys.path:
     sys.path.insert(0, _TRIG_ROOT)
-from trig.judge import JudgeClient, resolve_judge  # noqa: E402
+from trig.judge import JudgeClient, make_judge  # noqa: E402
 
-from .relations import combine, pareto_rewards  # noqa: E402
+from .online_dtm import OnlineDTM  # noqa: E402
+from .relations import DTM, combine, pareto_rewards  # noqa: E402
 
 _CLIENTS: Dict[tuple, JudgeClient] = {}   # one client (and score cache) per endpoint/model/protocol
 _LOCK = threading.Lock()
@@ -48,19 +56,30 @@ _LOCK = threading.Lock()
 class _TRIGBase:
     required_fields: Tuple[str, ...] = ("image", "prompt", "metadata")
     use_tensor_inputs: bool = False
+    dtm: Optional[DTM] = None   # set by the `dtm` reward kwarg: scalars on the DTM's percentile scale
 
     def __init__(self, config: RewardArguments, accelerator: Accelerator):
         super().__init__(config, accelerator)
         ek = config.extra_kwargs
-        cfg = resolve_judge(ek.get("api_base_url"), ek.get("vlm_model"), ek.get("api_key"))
-        protocol = ek.get("protocol", "v2")
+        protocol = ek.get("protocol", "criteria")
+        endpoint, model = ek.get("api_base_url"), ek.get("vlm_model")
+        limits = {k: ek[k] for k in ("max_concurrent", "max_side") if k in ek}
+        limits.setdefault("max_side", 448)
         with _LOCK:
-            key = (cfg.endpoint, cfg.model, protocol)
+            key = (endpoint, model, protocol)
             if key not in _CLIENTS:
-                _CLIENTS[key] = JudgeClient(cfg.endpoint, cfg.model, cfg.api_key, protocol=protocol,
-                                            max_concurrent=ek.get("max_concurrent", 32))
+                _CLIENTS[key] = make_judge(protocol, endpoint, model, ek.get("api_key"), **limits)
             self.judge = _CLIENTS[key]
         self.front_weight = ek.get("front_weight", 0.7)
+        self.dtm = DTM.load(ek["dtm"]) if ek.get("dtm") else None
+        if self.dtm is not None and not self.dtm.reference:
+            raise ValueError(f"{ek['dtm']} has no `reference` table; rebuild it with build_dtm.py --calibration quantile")
+        if ek.get("online_dtm"):
+            state = ek.get("online_state") or (os.path.join(os.path.dirname(ek["score_log"]), "online_dtm") if ek.get("score_log") else None)
+            if not ek.get("dtm") or not state:
+                raise ValueError("online_dtm needs `dtm` (the static starting point) and `online_state` or `score_log`")
+            self.dtm = OnlineDTM(ek["dtm"], state, rank=accelerator.process_index,
+                                 **{k: ek[k] for k in ("window_groups", "prior_n", "ref_window") if k in ek})
         # Flow-Factory drops RewardModelOutput.extra_info, so persist per-sample scores ourselves.
         self.score_log = ek.get("score_log")
         if self.score_log:
@@ -73,12 +92,33 @@ class _TRIGBase:
         a, b = d["pair"].split("_")
         return (a, b), d.get("relation", "undefined"), d.get("dominant")
 
+    @staticmethod
+    def _hints(md: str) -> Dict[str, str]:
+        """{dim: sub-prompt} for the criteria judge; empty for IQ-R / IQ-A and for old datasets."""
+        h = json.loads(md).get("subprompts") or {}
+        return json.loads(h) if isinstance(h, str) else h
+
     def _score(self, prompt, image, metadata):
-        """pairs, (n, 2) scores in pair order, relation-aware scalars."""
+        """pairs, (n, 2) raw scores in pair order, relation-aware scalars (on percentiles when a
+        DTM is given, so that min / floor compare the two dimensions on one scale)."""
         metas = [self._meta(m) for m in metadata]
-        items = [(img, p, dim) for img, p, ((a, b), _, _) in zip(image, prompt, metas) for dim in (a, b)]
+        hints = [self._hints(m) for m in metadata]
+        items = [(img, p, dim, h.get(dim)) for img, p, ((a, b), _, _), h in zip(image, prompt, metas, hints) for dim in (a, b)]
         scores = np.asarray(self.judge.score(items), float).reshape(len(image), 2)
-        scalars = [combine(s[0], s[1], rel, dom) for s, (_, rel, dom) in zip(scores, metas)]
+        if isinstance(self.dtm, OnlineDTM):
+            # relations as estimated before this call, then feed the new groups (one per prompt)
+            metas = [(pair, *self.dtm.relation(*pair)) if pair in self.dtm.map else (pair, rel, dom) for pair, rel, dom in metas]
+            groups: Dict[tuple, list] = {}
+            for i, (p, (pair, _, _)) in enumerate(zip(prompt, metas)):
+                groups.setdefault((pair, p), []).append(i)
+        if self.dtm is None:
+            scalars = [combine(s[0], s[1], rel, dom) for s, (_, rel, dom) in zip(scores, metas)]
+        else:
+            scalars = [combine(self.dtm.percentile(a, s[0]), self.dtm.percentile(b, s[1]), rel, dom, floor=self.dtm.q_low)
+                       for s, ((a, b), rel, dom) in zip(scores, metas)]
+        if isinstance(self.dtm, OnlineDTM):
+            for ((a, b), _), idx in groups.items():
+                self.dtm.update(a, b, scores[idx])
         return metas, scores, scalars
 
     def _log(self, tag, prompt, metas, scores, scalars, rewards):

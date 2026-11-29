@@ -93,7 +93,6 @@ Prompt-only text-rendering models:
 ```bash
 python generation/flux.py --start_idx 0 --end_idx 10
 python generation/qwen.py --start_idx 0 --end_idx 10
-python generation/seedream.py --start_idx 0 --end_idx 10
 python generation/nano.py --start_idx 0 --end_idx 10
 python generation/imagen4.py --start_idx 0 --end_idx 10
 ```

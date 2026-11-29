@@ -22,6 +22,8 @@ def main():
     ap.add_argument("--shard", default="0/1", help="i/n: take every n-th prompt starting at i")
     ap.add_argument("--batch-size", type=int, default=4)
     ap.add_argument("--width", type=int); ap.add_argument("--height", type=int); ap.add_argument("--steps", type=int)
+    ap.add_argument("--cfg", type=float, help="true_cfg_scale (> 1 turns classifier-free guidance on, with --negative)")
+    ap.add_argument("--negative", default=" ", help="negative prompt used with --cfg")
     args = ap.parse_args()
 
     i, n = (int(x) for x in args.shard.split("/"))
@@ -37,6 +39,7 @@ def main():
     if args.width: cls.width = args.width
     if args.height: cls.height = args.height
     if args.steps: cls.call_kwargs = {**cls.call_kwargs, "num_inference_steps": args.steps}
+    if args.cfg: cls.call_kwargs = {**cls.call_kwargs, "true_cfg_scale": args.cfg, "negative_prompt": args.negative}
     model = cls()
 
     t0 = time.time()

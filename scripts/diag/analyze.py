@@ -119,7 +119,6 @@ def main():
                             [[dim, rho(x, y), len(x), float(np.mean(x)), float(np.mean(y))] for dim, (x, y) in sorted(per_dim.items())])]
 
     md.append("\n## How to read\n- `rho cross-prompt` high but `rho within-prompt` low: coupling is prompt difficulty, not the judge.\n"
-              "- both high under `baseline`, lower under `v1`: judge halo, fixed by the protocol.\n"
               "- both high under every protocol: the two dimensions are one thing for this generator+judge; merge or redefine.\n"
               "- `prompt-var share` near 1 with tiny `seed std`: the dimension is decided by the prompt, generation randomness barely matters.\n")
     path = os.path.join(args.out, f"{args.model}.md")

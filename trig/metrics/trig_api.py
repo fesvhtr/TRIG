@@ -1,7 +1,7 @@
 """TRIGScore through any OpenAI-compatible chat endpoint (vLLM, OpenAI, DashScope, ...).
 
 Thin BaseMetric adapter over :mod:`trig.judge`, which owns the rating scale, the prompts for
-the ``baseline`` / ``v1`` / ``v2`` protocols, endpoint resolution (``TRIG_JUDGE_ENDPOINT``,
+the ``v0`` protocol, endpoint resolution (``TRIG_JUDGE_ENDPOINT``,
 ``TRIG_JUDGE_MODEL`` override the yaml) and the concurrent client.
 """
 import os
@@ -12,7 +12,7 @@ from trig.utils.utils import image_data_url
 
 
 class TRIGAPIMetric(BaseMetric):
-    def __init__(self, API_KEY=None, endpoint=None, model_name=None, protocol="baseline", top_logprobs=10,
+    def __init__(self, API_KEY=None, endpoint=None, model_name=None, protocol="v0", top_logprobs=10,
                  num_workers=8, max_retries=3, timeout=120.0, task=None, **kwargs):
         super().__init__(**kwargs)
         cfg = resolve_judge(endpoint, model_name, API_KEY)

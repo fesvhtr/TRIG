@@ -60,11 +60,12 @@ RELATIONS: Dict[str, Relation] = {
 }
 
 
-def combine(a: float, b: float, relation: str, dominant: Optional[int] = None) -> float:
-    rel = RELATIONS[relation]
-    if relation == "tilt" and dominant is None:
-        rel = RELATIONS["undefined"]
-    return float(rel.scalar(a, b, dominant))
+def combine(a: float, b: float, relation: str, dominant: Optional[int] = None, floor: float = 0.5) -> float:
+    """`floor` is the level the dominant dimension of a tilt pair must keep; pass the DTM's
+    `q_low` when a and b are percentiles (DTM.percentile)."""
+    if relation == "tilt":
+        return float(_tilt_scalar(a, b, dominant, floor=floor) if dominant is not None else _mean(a, b))
+    return float(RELATIONS[relation].scalar(a, b, dominant))
 
 
 def prefers(w, l, relation: str, dominant: Optional[int], eps: float) -> bool:
@@ -76,9 +77,13 @@ def prefers(w, l, relation: str, dominant: Optional[int], eps: float) -> bool:
 
 class DTM:
     """pair -> relation lookup from a dtm.json (built by trig_rl/relations/build_dtm.py). Used by
-    the dataset builders to stamp `relation` / `dominant` into each row; rewards read those."""
+    the dataset builders to stamp `relation` / `dominant` into each row; rewards read those.
+    A quantile-calibrated dtm.json also carries `reference` (per-dimension percentile tables) and
+    `q_low`; rewards given the file map raw scores onto that scale before combining them."""
 
-    def __init__(self, pairs: Dict[str, dict]):
+    def __init__(self, pairs: Dict[str, dict], reference: Optional[Dict[str, Sequence[float]]] = None, q_low: float = 0.5):
+        self.reference = {d: np.asarray(q, float) for d, q in (reference or {}).items()}
+        self.q_low = q_low
         self.map = {}
         for pair, info in pairs.items():
             a, b = pair.split("_")
@@ -90,7 +95,12 @@ class DTM:
     def load(cls, path: str) -> "DTM":
         with open(os.path.expanduser(path), encoding="utf-8") as f:
             d = json.load(f)
-        return cls(d.get("pairs", d))
+        return cls(d.get("pairs", d), d.get("reference"), d.get("thresholds", {}).get("q_low", 0.5))
+
+    def percentile(self, dim: str, score: float) -> float:
+        """Raw judge score -> percentile of that dimension in the DTM's reference scores."""
+        q = self.reference[dim]
+        return float(np.interp(score, q, np.linspace(0.0, 1.0, len(q))))
 
     def relation(self, dim_a: str, dim_b: str, default: Optional[str] = None):
         """(relation, dominant_index) for the ordered pair; KeyError unless a default is given."""

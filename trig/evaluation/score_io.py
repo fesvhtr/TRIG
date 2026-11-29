@@ -8,7 +8,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 
-from trig.config_judge_v2 import EXCLUDED_DIMS, pair_allowed
+from trig.dimensions import EXCLUDED_DIMS, pair_allowed
 
 Key = Tuple[str, str, int]  # (pair, data_id, seed)
 

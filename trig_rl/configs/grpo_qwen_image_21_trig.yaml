@@ -2,10 +2,10 @@
 # Keys that merely restate Flow-Factory defaults are omitted; see
 # third_party/Flow-Factory/examples/grpo/lora/qwen_image_2_1/default.yaml for the full list.
 # Run from the TRIG root (venv/ff, PYTHONPATH=<TRIG root>); the judge is served separately
-# (trig_rl/scripts/train_grpo.sh), reached through TRIG_JUDGE_ENDPOINT / TRIG_JUDGE_MODEL.
+# (Qwen3.8-27B, trig_rl/scripts/train_grpo.sh), reached through TRIG_JUDGE_ENDPOINT / TRIG_JUDGE_MODEL.
 launcher: "accelerate"
 config_file: trig_rl/third_party/Flow-Factory/config/deepspeed/deepspeed_zero2.yaml
-num_processes: 3            # training GPUs; the judge takes one more on the same node
+num_processes: 4            # training GPUs = all GPUs of the job; the judge is split over the same cards (train_grpo.sh)
 main_process_port: 29500
 mixed_precision: "bf16"
 
@@ -20,6 +20,7 @@ data:
 
 model:
   finetune_type: "lora"
+  target_modules: "default"               # Flow-Factory's own default is "all", which PEFT rejects for LoRA
   lora_rank: 64
   lora_alpha: 128
   model_name_or_path: "Qwen/Qwen-Image-2.1"
@@ -32,6 +33,7 @@ log:
   logging_backend: "tensorboard"
   save_dir: "trig_rl/saves/"
   save_freq: 20
+  save_model_only: false                  # keep optimizer state too, so a run can continue (model.resume_type: "state")
 
 train:
   trainer_type: "grpo"
@@ -42,9 +44,9 @@ train:
   num_inference_steps: 10
   guidance_scale: 1.0
   use_kv_cache: true
-  group_size: 8
+  group_size: 16
   global_std: false
-  unique_sample_num_per_epoch: 24
+  unique_sample_num_per_epoch: 48         # x group_size = 768 images per epoch (Flow-Factory's Qwen-Image default)
   ema_decay: 0.9
   ema_update_interval: 4
   enable_gradient_checkpointing: true
@@ -70,15 +72,19 @@ rewards:
     reward_model: "trig_rl.rewards.trig_judge.TRIGParetoGroupReward"
     device: "cpu"
     dtype: float32
-    protocol: "v2"
+    protocol: "criteria"
+    max_side: 448             # images are downscaled to this before judging, as in the judge comparison
     front_weight: 0.7
+    dtm: "trig_rl/data/dtm.json"   # relation scalar on per-dimension percentiles (quantile-calibrated DTM)
+    online_dtm: true               # true: re-estimate relations and percentile tables from the rollout groups,
+                                   # starting from `dtm` (state: online_dtm.* next to score_log)
     score_log: "trig_rl/saves/trig_grpo_pareto_qwen_image_21/judge_scores.jsonl"
     async_reward: true
     num_workers: 4
 
 eval_rewards:
-  - {name: "trig_dim_a", reward_model: "trig_rl.rewards.trig_judge.TRIGDimReward", dim_index: 0, device: "cpu", dtype: float32, protocol: "v2"}
-  - {name: "trig_dim_b", reward_model: "trig_rl.rewards.trig_judge.TRIGDimReward", dim_index: 1, device: "cpu", dtype: float32, protocol: "v2"}
+  - {name: "trig_dim_a", reward_model: "trig_rl.rewards.trig_judge.TRIGDimReward", dim_index: 0, device: "cpu", dtype: float32, protocol: "criteria", max_side: 448}
+  - {name: "trig_dim_b", reward_model: "trig_rl.rewards.trig_judge.TRIGDimReward", dim_index: 1, device: "cpu", dtype: float32, protocol: "criteria", max_side: 448}
 
 optimizers:
   - name: default

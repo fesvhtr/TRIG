@@ -42,7 +42,7 @@ Class: text_to_image_models.JanusFlowModel
 9. [Qwen-Image](https://arxiv.org/abs/2508.02324)  
 Alias: qwen_image  
 Class: text_to_image_models.QwenImageModel
-### 2026 refresh (diffusers main, `venv/t2i`)
+### 2026 refresh (diffusers main, `venv/trvg`)
 | Alias | Model | Notes |
 |---|---|---|
 | `qwen_image_21` | [Qwen-Image-2.1](https://huggingface.co/Qwen/Qwen-Image-2.1) | 7B unified gen+edit, 40 steps, 2048×2048 native |

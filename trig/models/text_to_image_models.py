@@ -1904,7 +1904,10 @@ class _DiffusersT2IModel(BaseModel):
         prompts = [prompt] if isinstance(prompt, str) else list(prompt)
         seeds = list(seeds) if seeds is not None else [seed] * len(prompts)
         gens = [torch.Generator(self.generator_device).manual_seed(int(s)) for s in seeds]
-        images = self.pipe(prompt=prompts, width=self.width, height=self.height, generator=gens, **self.call_kwargs).images
+        kwargs = dict(self.call_kwargs)
+        if isinstance(kwargs.get("negative_prompt"), str):   # one negative prompt per sample in a batch
+            kwargs["negative_prompt"] = [kwargs["negative_prompt"]] * len(prompts)
+        images = self.pipe(prompt=prompts, width=self.width, height=self.height, generator=gens, **kwargs).images
         return images[0] if isinstance(prompt, str) else images
 
 
@@ -1913,6 +1916,31 @@ class QwenImage21Model(_DiffusersT2IModel):
     pipeline_cls = "QwenImage21Pipeline"
     model_id = "Qwen/Qwen-Image-2.1"
     call_kwargs = dict(num_inference_steps=40)
+
+
+class QwenImage21LoRAModel(QwenImage21Model):
+    """Qwen-Image-2.1 with a transformer LoRA from RL training: TRIG_LORA = the safetensors file written by
+    trig_rl/scripts/export_lora.py. Same sampling settings as the base alias, so scores are comparable."""
+
+    def __init__(self):
+        super().__init__()
+        from peft import LoraConfig, set_peft_model_state_dict
+        from safetensors import safe_open
+        from safetensors.torch import load_file
+        path = os.environ["TRIG_LORA"]
+        with safe_open(path, "pt") as f:
+            meta = f.metadata()
+        sd = load_file(path)
+        targets = sorted({k.split(".lora_")[0] for k in sd})
+        tr = self.pipe.transformer
+        tr.add_adapter(LoraConfig(r=int(meta["r"]), lora_alpha=float(meta["lora_alpha"]), target_modules=targets), adapter_name="default")
+        res = set_peft_model_state_dict(tr, {k: v.to(tr.dtype) for k, v in sd.items()}, adapter_name="default")
+        params = {n: p for n, p in tr.named_parameters() if ".lora_" in n}
+        b_norm = sum(float(p.float().pow(2).sum()) for n, p in params.items() if ".lora_B." in n) ** 0.5
+        if getattr(res, "unexpected_keys", None) or len(params) != len(sd) or b_norm == 0:
+            raise RuntimeError(f"LoRA not loaded: file has {len(sd)} tensors, model has {len(params)}, |B| = {b_norm}, "
+                               f"unexpected {list(getattr(res, 'unexpected_keys', []))[:3]}")
+        print(f"[lora] {path}: {len(sd)} tensors on {len(targets)} modules, |B| = {b_norm:.2f}", flush=True)
 
 
 class QwenImage21TurboModel(QwenImage21Model):
