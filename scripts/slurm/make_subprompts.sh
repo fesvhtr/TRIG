@@ -17,4 +17,4 @@ source "$HOME/.anthropic_env"
 cd /dpc/kuin0164/zsc/TRIG
 PROMPTS="${1:-data/diag/prompts_sub.jsonl}"; OUT="${2:-data/diag/subprompts_sub.jsonl}"
 curl -s -o /dev/null -w "api reachable: HTTP %{http_code}\n" --max-time 20 https://api.anthropic.com/v1/models -H "x-api-key: $ANTHROPIC_API_KEY" -H "anthropic-version: 2023-06-01"
-/dpc/kuin0164/zsc/venv/jev/bin/python scripts/diag/make_subprompts.py --prompts "$PROMPTS" --out "$OUT" --poll 30
+/dpc/kuin0164/zsc/venv/vllm/bin/python scripts/diag/make_subprompts.py --prompts "$PROMPTS" --out "$OUT" --poll 30

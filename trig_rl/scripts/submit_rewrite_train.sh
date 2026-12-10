@@ -26,7 +26,7 @@ print(sum(json.loads(l)['data_id'] not in c for l in open(sys.argv[1]) if l.stri
   $RW/pool_prompts.jsonl $RW/prompts.jsonl.cache.jsonl 2>/dev/null || echo all)
 if [[ $uncached == 0 ]]; then  # every rewrite is cached: write $RW/prompts.jsonl from the cache, no server needed
   R=$(cpu --time=00:10:00 --job-name=trig_rewrite --wrap="set -e; cd $PWD; \
-      /dpc/kuin0164/zsc/venv/jev/bin/python trig_rl/data/rewrite_prompts.py --prompts $RW/pool_prompts.jsonl --out $RW/prompts.jsonl")
+      /dpc/kuin0164/zsc/venv/vllm/bin/python trig_rl/data/rewrite_prompts.py --prompts $RW/pool_prompts.jsonl --out $RW/prompts.jsonl")
   echo "rewrite        $R (all cached, CPU)"
 else                           # env REWRITE_ARGS (e.g. "--max-tokens 32768") reaches rewrite_prompts.py
   R=$(sbatch --parsable --time=01:30:00 --job-name=trig_rewrite trig_rl/scripts/rewrite_prompts.sh $RW/pool_prompts.jsonl $RW/prompts.jsonl)

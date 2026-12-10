@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One node, N GPUs. JUDGE_MODE=shared (default): the Qwen3.8-27B judge (vLLM, venv/jev) is split over all N GPUs
+# One node, N GPUs. JUDGE_MODE=shared (default): the Qwen3.8-27B judge (vLLM, venv/vllm) is split over all N GPUs
 # (tensor parallel, JUDGE_GPU_UTIL of each card, about 13 GiB of weights per card at N=4) and all N GPUs train
 # with Flow-Factory (venv/ff): set num_processes: N in the config. JUDGE_MODE=dedicated: GPU 0 serves the judge
 # alone and GPUs 1..N-1 train (num_processes: N-1).
@@ -29,7 +29,7 @@ fi
 echo "judge on GPUs $JUDGE_GPUS (share ${VLLM_GPU_UTIL:-0.90}), training on GPUs $TRAIN_GPUS"
 # vLLM's custom all-reduce cannot share expandable-segment memory between its workers (CUDA-graph capture
 # dies with 'invalid argument'), so the judge runs without it; training keeps it.
-( trig_env jev; [[ "${JUDGE_MODE:-shared}" == shared ]] && unset PYTORCH_CUDA_ALLOC_CONF
+( trig_env vllm; [[ "${JUDGE_MODE:-shared}" == shared ]] && unset PYTORCH_CUDA_ALLOC_CONF
   CUDA_VISIBLE_DEVICES="$JUDGE_GPUS" start_qwen_judge "$JUDGE" "$PORT" "$LOG"; wait "$SERVER_PID" ) &
 JOB=$!; trap 'kill $JOB 2>/dev/null || true' EXIT
 for _ in $(seq 1 180); do curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1 && break; kill -0 $JOB 2>/dev/null || { echo "judge died"; tail -40 "$LOG"; exit 1; }; sleep 10; done

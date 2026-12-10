@@ -32,7 +32,7 @@ DeepSpeed/FSDP2, and custom reward classes. Our code is the thin TRIG-specific l
 `/dpc/kuin0164/zsc/venv/ff` (Python 3.12, torch 2.13 cu130, Flow-Factory + its pinned diffusers
 submodule, transformers 5.20). Run everything from the TRIG repo root with
 `PYTHONPATH=/dpc/kuin0164/zsc/TRIG` so that both `trig` and `trig_rl` import. Judge server:
-Qwen3.8-27B on vLLM from `venv/jev`, started inline by `trig_rl/scripts/train_grpo.sh`
+Qwen3.8-27B on vLLM from `venv/vllm`, started inline by `trig_rl/scripts/train_grpo.sh`
 (reached through `TRIG_JUDGE_ENDPOINT` / `TRIG_JUDGE_MODEL`).
 
 ## Pipeline

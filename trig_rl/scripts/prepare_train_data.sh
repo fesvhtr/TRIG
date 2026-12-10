@@ -16,7 +16,7 @@ set -euo pipefail
 source "$HOME/.anthropic_env"
 cd /dpc/kuin0164/zsc/TRIG
 D=trig_rl/data/train_prompts
-/dpc/kuin0164/zsc/venv/jev/bin/python scripts/diag/make_subprompts.py --prompts "$D/train_prompts.jsonl" --out "$D/subprompts.jsonl" --poll 30
+/dpc/kuin0164/zsc/venv/vllm/bin/python scripts/diag/make_subprompts.py --prompts "$D/train_prompts.jsonl" --out "$D/subprompts.jsonl" --poll 30
 export HF_HOME=/dpc/kuin0164/zsc/hf_home HF_HUB_OFFLINE=1
 /dpc/kuin0164/zsc/venv/ff/bin/python trig_rl/data/make_grpo_dataset.py --dtm trig_rl/data/dtm.json --train-prompts "$D/train_prompts.jsonl" \
   --subprompts data/diag/subprompts.jsonl "$D/subprompts.jsonl" --out trig_rl/data/grpo

@@ -4,7 +4,7 @@
 REPO_DIR=/dpc/kuin0164/zsc/TRIG
 VENVS=/dpc/kuin0164/zsc/venv
 
-trig_env() {  # trig_env <venv name: llm | trvg | jev | ff>
+trig_env() {  # trig_env <venv name: llm | trvg | vllm | ff>
   module load intel_h200_gpu; module load cuda/13.0; module load gcc/14.1.0
   source "$VENVS/$1/bin/activate"
   export HF_HOME=/dpc/kuin0164/zsc/hf_home HF_HUB_CACHE=/dpc/kuin0164/zsc/hf_home/hub HF_HUB_DISABLE_XET=1
@@ -37,14 +37,14 @@ start_vllm_judge() {  # start_vllm_judge <model> <port> <log>  (sets SERVER_PID;
 }
 
 # Qwen3.8-27B, the TRIG judge (protocol criteria). Read from the shared cache, owned by another account
-# (read-only here). Served from venv/jev (vLLM 0.31).
+# (read-only here). Served from venv/vllm, like Qwen4 (the old venv/jev with vLLM 0.31 was removed 2026-12-11).
 QWEN_27B_CACHE=/dpc/kuin0164/hf_home/hub/models--Qwen--Qwen3.8-27B
 qwen_27b_dir() { echo "$QWEN_27B_CACHE/snapshots/$(cat "$QWEN_27B_CACHE/refs/main")"; }
 start_qwen_judge() {  # start_qwen_judge <model dir> <port> <log>  (sets SERVER_PID)
   VLLM_JUDGE_FLAGS="--enable-prefix-caching --mamba-cache-mode align ${VLLM_JUDGE_EXTRA:-}" start_vllm_judge "$@"
 }
 
-# Qwen4-35B-A3B (FP8 checkpoint, our own cache), the judge and rewriter from 2026-12-08. Needs vLLM >= 0.36 (venv/jev4);
+# Qwen4-35B-A3B (FP8 checkpoint, our own cache), the judge and rewriter from 2026-12-08. Needs vLLM >= 0.36 (venv/vllm);
 # thinking is switched off per request with enable_thinking=false, as for Qwen3.8. The N-gram table (20 GB) sits in host RAM.
 QWEN4_REPO=Qwen/Qwen4-35B-A3B-FP8
 start_qwen4_judge() {  # start_qwen4_judge <model dir> <port> <log>  (sets SERVER_PID)
@@ -61,8 +61,8 @@ start_qwen4_judge() {  # start_qwen4_judge <model dir> <port> <log>  (sets SERVE
 judge_env() {
   JUDGE_TAG="${TRIG_JUDGE:-qwen4}"
   case "$JUDGE_TAG" in
-    qwen4)  trig_env jev4; JUDGE="${JUDGE:-$(snapshot_dir "$QWEN4_REPO")}" ;;
-    qwen38) trig_env jev;  JUDGE="${JUDGE:-$(qwen_27b_dir)}" ;;
+    qwen4)  trig_env vllm; JUDGE="${JUDGE:-$(snapshot_dir "$QWEN4_REPO")}" ;;
+    qwen38) trig_env vllm; JUDGE="${JUDGE:-$(qwen_27b_dir)}" ;;
     *) echo "unknown TRIG_JUDGE=$JUDGE_TAG"; return 1 ;;
   esac
 }

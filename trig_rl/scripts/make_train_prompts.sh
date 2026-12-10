@@ -17,4 +17,4 @@ source "$HOME/.anthropic_env"
 cd /dpc/kuin0164/zsc/TRIG
 OUT="${1:-trig_rl/data/train_prompts/train_prompts.jsonl}"
 curl -s -o /dev/null -w "api reachable: HTTP %{http_code}\n" --max-time 20 https://api.anthropic.com/v1/models -H "x-api-key: $ANTHROPIC_API_KEY" -H "anthropic-version: 2023-06-01"
-/dpc/kuin0164/zsc/venv/jev/bin/python trig_rl/data/make_train_prompts.py --out "$OUT" --poll 30
+/dpc/kuin0164/zsc/venv/vllm/bin/python trig_rl/data/make_train_prompts.py --out "$OUT" --poll 30

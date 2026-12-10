@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One allocation, one GPU, up to three stages in sequence, each in its own environment:
-#   1. generate images (venv/trvg)    2. Qwen3.8-27B judge, chosen protocols (venv/jev)    3. analyse (venv/trvg)
+#   1. generate images (venv/trvg)    2. Qwen3.8-27B judge, chosen protocols (venv/vllm)    3. analyse (venv/trvg)
 # Usage: sbatch [--array=0-N] scripts/slurm/diag_all_in_one.sh <gen_alias> <prompts.jsonl> [seeds...]
 #   A Slurm array shards the prompt file across tasks (every N-th prompt); score files get a .shardIofN suffix.
 #   env: DIAG_BATCH=8  DIAG_PROTOCOLS="criteria v0"  DIAG_MAX_SIDE=448  DIAG_SUBPROMPTS=data/diag/subprompts.jsonl
