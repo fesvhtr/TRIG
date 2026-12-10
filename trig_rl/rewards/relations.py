@@ -68,6 +68,21 @@ def combine(a: float, b: float, relation: str, dominant: Optional[int] = None, f
     return float(RELATIONS[relation].scalar(a, b, dominant))
 
 
+def combine_torch(a, b, relation: str, dominant: Optional[int] = None, floor: float = 0.5):
+    """`combine` on torch tensors (same formulas), differentiable in a and b. Used by the
+    reward-gradient trainer (trig_rl/trainers/direct_align.py)."""
+    import torch
+    mean = 0.5 * (a + b)
+    if relation == "bottleneck":
+        return 0.7 * torch.minimum(a, b) + 0.3 * mean
+    if relation == "tilt" and dominant is not None:
+        dom, weak = (a, b) if dominant == 0 else (b, a)
+        return 0.7 * weak + 0.3 * dom - torch.clamp(floor - dom, min=0.0)
+    if relation not in RELATIONS:
+        raise KeyError(f"unknown relation {relation!r}")
+    return mean
+
+
 def prefers(w, l, relation: str, dominant: Optional[int], eps: float) -> bool:
     rel = RELATIONS[relation]
     if relation == "tilt" and dominant is None:
@@ -101,6 +116,17 @@ class DTM:
         """Raw judge score -> percentile of that dimension in the DTM's reference scores."""
         q = self.reference[dim]
         return float(np.interp(score, q, np.linspace(0.0, 1.0, len(q))))
+
+    def percentile_torch(self, dim: str, score):
+        """`percentile` on a torch tensor: piecewise-linear lookup, differentiable inside the table
+        range and flat (zero gradient) outside it, like np.interp."""
+        import torch
+        q = torch.as_tensor(self.reference[dim], dtype=score.dtype, device=score.device)
+        grid = torch.linspace(0.0, 1.0, len(q), dtype=score.dtype, device=score.device)
+        x = score.clamp(q[0], q[-1])
+        i = torch.searchsorted(q, x.detach().reshape(-1), right=True).clamp(1, len(q) - 1).reshape(x.shape)
+        x0, x1, y0, y1 = q[i - 1], q[i], grid[i - 1], grid[i]
+        return y0 + (y1 - y0) * (x - x0) / (x1 - x0).clamp(min=1e-12)
 
     def relation(self, dim_a: str, dim_b: str, default: Optional[str] = None):
         """(relation, dominant_index) for the ordered pair; KeyError unless a default is given."""

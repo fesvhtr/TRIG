@@ -1,0 +1,73 @@
+# TRIG reward-gradient training on Qwen-Image-2.1 (LoRA): SRPO's Direct-Align objective with the differentiable
+# Qwen3.8-27B criteria judge (trig_rl/trainers/direct_align.py). Offline: x0 comes from the existing image pool
+# (trig_rl/data/make_direct_align_data.py -> trig_rl/data/direct_align/train.jsonl: the 1,037 dpo_pool prompts that are not
+# leaked LLM replies x 8 seeds = 8,288 rows).
+# Launch: python -m trig_rl.train launch <this file>   (trig_rl/scripts/train_direct_align.sh). Large job: ask first.
+launcher: "accelerate"
+config_file: trig_rl/third_party/Flow-Factory/config/deepspeed/deepspeed_zero2.yaml
+num_processes: 8                        # one GPU per process: policy + VAE + judge (54 GB) on each card
+main_process_port: 29502
+mixed_precision: "bf16"
+
+data:
+  cache_dir: "trig_rl/cache/flow_factory/datasets"   # preprocessing cache, kept in the project instead of ~/.cache
+  datasets:
+    - name: trig_direct_align
+      dataset_dir: "trig_rl/data/direct_align"
+      train: {weight: 1}
+  preprocessing_batch_size: 8           # prompt embeddings are computed once and cached (text encoder then offloaded)
+  dataloader_num_workers: 2
+  force_reprocess: false
+
+model:
+  finetune_type: "lora"
+  target_modules: "default"
+  lora_rank: 64
+  lora_alpha: 128
+  model_name_or_path: "Qwen/Qwen-Image-2.1"
+  model_type: "qwen-image-2.1"
+  resume_path: null                     # a checkpoint-* adapter dir to continue from (weights only)
+
+log:
+  run_name: "trig_direct_align_qwen_image_21"
+  project: "TRIG-RL"
+  logging_backend: "tensorboard"
+  save_dir: "trig_rl/saves/"
+  save_freq: 1                          # checkpoint-1 = end of the data epoch (100%)
+  save_model_only: true                 # PEFT adapter dirs, read by trig_rl/scripts/export_lora.py
+
+train:
+  trainer_type: "trig-direct-align"
+  max_epochs: 1                         # one pass over the 8,288 pool images
+  resolution: 1024                      # pool images and the benchmark are 1024x1024
+  guidance_scale: 1.0
+  per_device_batch_size: 1
+  gradient_accumulation_steps: 2        # x 8 processes = 16 images per optimizer step, 518 steps
+  enable_gradient_checkpointing: true
+  max_grad_norm: 1.0
+  seed: 42
+  # Direct-Align (SRPO Qwen-Image recipe)
+  sigma_high: 0.9
+  sigma_low: 0.2
+  timestep_length: 100
+  groundtruth_ratio: 0.6
+  discount_shift: 3.0
+  # judge: 448 px like the benchmark; random side / crop against pixel-level exploits
+  judge_side: 448
+  judge_aug_sides: [416, 448, 480]
+  judge_aug_crop_min: 0.94
+  dtm: "trig_rl/data/dtm.json"
+  use_percentile: true
+  save_fractions: [0.25, 0.5]           # + checkpoint-1 at 100%: checkpoint-e0-p25, checkpoint-e0-p50
+  score_log: "trig_rl/saves/trig_direct_align_qwen_image_21/judge_scores.jsonl"
+
+scheduler:
+  dynamics_type: "ODE"
+
+eval:
+  eval_freq: 0                          # benchmark eval runs separately (unchanged vLLM judge path)
+
+optimizers:
+  - name: default
+    learning_rate: 2.0e-5
+    weight_decay: 1.0e-4

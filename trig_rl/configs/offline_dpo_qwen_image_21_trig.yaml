@@ -8,6 +8,7 @@ main_process_port: 29501
 mixed_precision: "bf16"
 
 data:
+  cache_dir: "trig_rl/cache/flow_factory/datasets"   # preprocessing cache, kept in the project instead of ~/.cache
   datasets:
     - name: trig_pairs
       dataset_dir: "trig_rl/data/dpo_pairs"

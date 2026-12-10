@@ -1,0 +1,57 @@
+# Rewrite distillation, DPO arm: chosen = image generated from a Qwen3.8-27B rewrite of the prompt, rejected =
+# image generated from the original prompt, conditioned on the original prompt. Manifest from
+# `trig_rl/data/make_rewrite_data.py build`. Everything else as offline_dpo_qwen_image_21_trig.yaml (the
+# seed-selection run), so the source of `chosen` is the only change. Defaults omitted (see
+# third_party/Flow-Factory/examples/offline_dpo/lora/sd3_5/default.yaml).
+launcher: "accelerate"
+config_file: trig_rl/third_party/Flow-Factory/config/deepspeed/deepspeed_zero2.yaml
+num_processes: 4
+main_process_port: 29511          # the SFT arm may share the node
+mixed_precision: "bf16"
+
+data:
+  cache_dir: "trig_rl/cache/flow_factory/datasets"   # preprocessing cache, kept in the project instead of ~/.cache
+  datasets:
+    - name: rewrite_pairs
+      dataset_dir: "trig_rl/data/rewrite_dpo"
+      train: {weight: 1}
+  preprocessing_batch_size: 4
+  dataloader_num_workers: 2
+  force_reprocess: false
+
+model:
+  finetune_type: "lora"
+  target_modules: "default"               # Flow-Factory's own default is "all", which PEFT rejects for LoRA
+  lora_rank: 64
+  lora_alpha: 128
+  model_name_or_path: "Qwen/Qwen-Image-2.1"
+  model_type: "qwen-image-2.1"
+
+log:
+  run_name: "trig_rewrite_dpo_qwen_image_21"
+  project: "TRIG-RL"
+  logging_backend: "tensorboard"
+  save_dir: "trig_rl/saves/"
+  save_freq: 1                            # offline cycle = data epoch; save every epoch
+  save_model_only: true
+
+train:
+  trainer_type: "offline-dpo"
+  max_epochs: 4
+  resolution: 1024                        # manifest images are 1024x1024
+  guidance_scale: 1.0
+  per_device_batch_size: 1
+  gradient_accumulation_steps: 2          # x4 processes = 8 pairs per optimizer step
+  beta: 2000.0                            # tune on implicit_accuracy
+  enable_gradient_checkpointing: true
+  seed: 42
+
+scheduler:
+  dynamics_type: "ODE"
+
+eval:
+  eval_freq: 0
+
+optimizers:
+  - name: default
+    learning_rate: 1.0e-4

@@ -1,0 +1,61 @@
+# Iterative DPO, round 2 (trig_rl/scripts/submit_iter_dpo.sh). Round 1 = the full-pool seed DPO
+# (offline_dpo_full_qwen_image_21.yaml, checkpoint-2). Round 2 regenerates the training prompts with the round-1 LoRA,
+# pairs its own images with the same relation rule, and keeps training the same LoRA on those on-policy pairs.
+# The reference model stays the base Qwen-Image-2.1 (PEFT disable_adapter): resuming the LoRA keeps the round-1 model
+# exact and needs no Flow-Factory change, whereas a reference moved to the round-1 model would mean merging the LoRA
+# into the bf16 base weights. Everything else as offline_dpo_full_qwen_image_21.yaml.
+launcher: "accelerate"
+config_file: trig_rl/third_party/Flow-Factory/config/deepspeed/deepspeed_zero2.yaml
+num_processes: 4
+main_process_port: 29561
+mixed_precision: "bf16"
+
+data:
+  cache_dir: "trig_rl/cache/flow_factory/datasets"   # preprocessing cache, kept in the project instead of ~/.cache
+  datasets:
+    - name: trig_pairs_iter_r2
+      dataset_dir: "trig_rl/data/iter_pairs_r2"
+      train: {weight: 1}
+  preprocessing_batch_size: 4
+  dataloader_num_workers: 2
+  force_reprocess: false
+
+model:
+  finetune_type: "lora"
+  target_modules: "default"               # Flow-Factory's own default is "all", which PEFT rejects for LoRA
+  lora_rank: 64
+  lora_alpha: 128
+  model_name_or_path: "Qwen/Qwen-Image-2.1"
+  model_type: "qwen-image-2.1"
+  # round-1 LoRA, loaded trainable (PeftModel.from_pretrained(is_trainable=True)); absolute so it never falls back to the Hub
+  resume_path: "/dpc/kuin0164/zsc/TRIG/trig_rl/saves/trig_offline_dpo_full_qwen_image_21/checkpoints/checkpoint-2"
+  resume_type: "lora"
+
+log:
+  run_name: "trig_iter_dpo_r2_qwen_image_21"
+  project: "TRIG-RL"
+  logging_backend: "tensorboard"
+  save_dir: "trig_rl/saves/"
+  save_freq: 1                            # offline cycle = data epoch; save every epoch
+  save_model_only: true
+
+train:
+  trainer_type: "offline-dpo"
+  max_epochs: 2                           # as round 1
+  resolution: 1024                        # manifest images are 1024x1024
+  guidance_scale: 1.0
+  per_device_batch_size: 1
+  gradient_accumulation_steps: 2          # x4 processes = 8 pairs per optimizer step
+  beta: 2000.0
+  enable_gradient_checkpointing: true
+  seed: 42
+
+scheduler:
+  dynamics_type: "ODE"
+
+eval:
+  eval_freq: 0
+
+optimizers:
+  - name: default
+    learning_rate: 1.0e-4

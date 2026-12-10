@@ -1917,6 +1917,41 @@ class QwenImage21Model(_DiffusersT2IModel):
     model_id = "Qwen/Qwen-Image-2.1"
     call_kwargs = dict(num_inference_steps=40)
 
+    def generate_switch(self, first_prompts, prompts, seeds, switch_step):
+        """Denoise steps [0, switch_step) conditioned on `first_prompts` and the rest on `prompts`, from the same
+        initial noise and on the same sigma grid as generate(): image i equals generate(prompts[i], seeds[i]) when
+        first_prompts[i] == prompts[i].
+
+        Two pipeline calls, because the pipeline caches the text keys/values at the first step, so swapping
+        prompt_embeds from a step callback would not reach the transformer. Call 1 stops after `switch_step` steps
+        (its loop breaks on `interrupt`) and returns the packed latents; call 2 starts from them on the remaining
+        unshifted sigmas. The scheduler shifts sigmas elementwise and its terminal stretch depends only on the last
+        sigma, which the tail shares, so the tail is shifted exactly as in the full grid."""
+        kwargs = dict(self.call_kwargs)
+        steps = kwargs.pop("num_inference_steps", None)
+        if "sigmas" in kwargs:
+            raise ValueError("generate_switch builds the sigma grid itself")
+        # the grid __call__ uses when given no sigmas: the configured sample_sigmas, else linspace(1, 1/steps, steps)
+        sigmas = self.pipe.config.get("sample_sigmas") or (np.linspace(1.0, 1 / steps, steps) if steps else None)
+        if sigmas is None:
+            raise ValueError("no sample_sigmas in the pipeline config and no num_inference_steps in call_kwargs")
+        sigmas = [float(s) for s in sigmas]
+        if not 0 < switch_step < len(sigmas):
+            raise ValueError(f"switch_step must be in [1, {len(sigmas) - 1}], got {switch_step}")
+        if isinstance(kwargs.get("negative_prompt"), str):
+            kwargs["negative_prompt"] = [kwargs["negative_prompt"]] * len(prompts)
+        gens = [torch.Generator(self.generator_device).manual_seed(int(s)) for s in seeds]
+
+        def stop(pipe, i, t, callback_kwargs):
+            if i == switch_step - 1:
+                pipe._interrupt = True
+            return callback_kwargs
+
+        latents = self.pipe(prompt=list(first_prompts), width=self.width, height=self.height, generator=gens, sigmas=sigmas,
+                            output_type="latent", callback_on_step_end=stop, **kwargs).images
+        return self.pipe(prompt=list(prompts), width=self.width, height=self.height, latents=latents,
+                         sigmas=sigmas[switch_step:], **kwargs).images
+
 
 class QwenImage21LoRAModel(QwenImage21Model):
     """Qwen-Image-2.1 with a transformer LoRA from RL training: TRIG_LORA = the safetensors file written by

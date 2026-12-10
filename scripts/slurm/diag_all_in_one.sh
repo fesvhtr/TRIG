@@ -6,7 +6,10 @@
 #   env: DIAG_BATCH=8  DIAG_PROTOCOLS="criteria v0"  DIAG_MAX_SIDE=448  DIAG_SUBPROMPTS=data/diag/subprompts.jsonl
 #        DIAG_IMAGES=data/diag/images  DIAG_SCORES=data/diag/scores  (output roots; analysis reads the defaults)
 #        DIAG_GEN_ARGS="--cfg 4"  (extra generate_seeds.py arguments)
+#        DIAG_GEN_PROMPTS=<jsonl>  (generator reads its `prompt` by data_id, e.g. rewritten prompts; the judge
+#                                   still scores against <prompts.jsonl>)
 #        SKIP_GEN=1 / SKIP_QWEN=1 / SKIP_ANALYZE=1 to skip stages. Every stage is resumable.
+#        TRIG_JUDGE=qwen4|qwen38 (judge, scripts/slurm/lib.sh)  JUDGE_HEALTH_TRIES=180 (x 10 s to wait for the judge server)
 #SBATCH --account=kuin0164
 #SBATCH --partition=gpu
 #SBATCH --nodes=1
@@ -26,16 +29,15 @@ SHARD="${DIAG_SHARD:-${SLURM_ARRAY_TASK_ID:-0}/${SLURM_ARRAY_TASK_COUNT:-1}}"   
 stage() { echo; echo "================ [$(date +%H:%M:%S)] $* ================"; }
 
 if [[ "${SKIP_GEN:-0}" != "1" ]]; then
-  stage "generate $GEN prompts=$PROMPTS shard=$SHARD seeds=${SEEDS[*]} batch=${DIAG_BATCH:-8}"
+  stage "generate $GEN prompts=${DIAG_GEN_PROMPTS:-$PROMPTS} shard=$SHARD seeds=${SEEDS[*]} batch=${DIAG_BATCH:-8}"
   ( trig_env trvg
-    python scripts/diag/generate_seeds.py --model "$GEN" --prompts "$PROMPTS" --seeds "${SEEDS[@]}" --shard "$SHARD" --batch-size "${DIAG_BATCH:-8}" --out "${DIAG_IMAGES:-data/diag/images}" ${DIAG_GEN_ARGS:-} )
+    python scripts/diag/generate_seeds.py --model "$GEN" --prompts "$PROMPTS" --seeds "${SEEDS[@]}" --shard "$SHARD" --batch-size "${DIAG_BATCH:-8}" --out "${DIAG_IMAGES:-data/diag/images}" ${DIAG_GEN_PROMPTS:+--gen-prompts "$DIAG_GEN_PROMPTS"} ${DIAG_GEN_ARGS:-} )
 fi
 if [[ "${SKIP_QWEN:-0}" != "1" ]]; then
-  JUDGE="${JUDGE:-$(qwen_27b_dir)}"
-  stage "judge $JUDGE protocols=${DIAG_PROTOCOLS:-criteria}"
-  ( trig_env jev; PORT=$(free_port); LOG="slurm_logs/vllm_qwen_${SLURM_JOB_ID}.log"
-    start_qwen_judge "$JUDGE" "$PORT" "$LOG"; trap 'stop_server $SERVER_PID' EXIT
-    wait_healthy "$PORT" "$SERVER_PID" "$LOG"
+  stage "judge ${TRIG_JUDGE:-qwen38} protocols=${DIAG_PROTOCOLS:-criteria}"
+  ( judge_env; PORT=$(free_port); LOG="slurm_logs/vllm_qwen_${SLURM_JOB_ID}.log"
+    start_judge "$PORT" "$LOG"; trap 'stop_server $SERVER_PID' EXIT
+    wait_healthy "$PORT" "$SERVER_PID" "$LOG" "${JUDGE_HEALTH_TRIES:-180}"   # x 10 s
     TRIG_JUDGE_ENDPOINT="http://127.0.0.1:${PORT}/v1/" TRIG_JUDGE_MODEL="$JUDGE" \
       python scripts/diag/judge_protocols.py --model "$GEN" --prompts "$PROMPTS" --shard "$SHARD" --images "${DIAG_IMAGES:-data/diag/images}" --out "${DIAG_SCORES:-data/diag/scores}" --protocols ${DIAG_PROTOCOLS:-criteria} --workers 32 --max-side "${DIAG_MAX_SIDE:-448}" ${DIAG_SUBPROMPTS:+--subprompts "$DIAG_SUBPROMPTS"} )
 fi

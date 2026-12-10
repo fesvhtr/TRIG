@@ -1,0 +1,58 @@
+# Control for iterative DPO round 2 (trig_rl/scripts/submit_iter_dpo.sh): the round-1 LoRA (full-pool checkpoint-2)
+# trained 2 more epochs on the SAME round-1 pairs (base-model images). Same number of extra steps as round 2, so
+# round 2 minus this run is the effect of on-policy data rather than of more training. Round 1 was still improving
+# at epoch 2 (+0.02 -> +0.03, loss still falling), so this run is also the 4-epoch round-1 result.
+launcher: "accelerate"
+config_file: trig_rl/third_party/Flow-Factory/config/deepspeed/deepspeed_zero2.yaml
+num_processes: 4
+main_process_port: 29571
+mixed_precision: "bf16"
+
+data:
+  cache_dir: "trig_rl/cache/flow_factory/datasets"   # preprocessing cache, kept in the project instead of ~/.cache
+  datasets:
+    - name: trig_pairs_full
+      dataset_dir: "trig_rl/data/dpo_pairs_full"
+      train: {weight: 1}
+  preprocessing_batch_size: 4
+  dataloader_num_workers: 2
+  force_reprocess: false
+
+model:
+  finetune_type: "lora"
+  target_modules: "default"               # Flow-Factory's own default is "all", which PEFT rejects for LoRA
+  lora_rank: 64
+  lora_alpha: 128
+  model_name_or_path: "Qwen/Qwen-Image-2.1"
+  model_type: "qwen-image-2.1"
+  resume_path: "/dpc/kuin0164/zsc/TRIG/trig_rl/saves/trig_offline_dpo_full_qwen_image_21/checkpoints/checkpoint-2"
+  resume_type: "lora"
+
+log:
+  run_name: "trig_offline_dpo_full_cont_qwen_image_21"
+  project: "TRIG-RL"
+  logging_backend: "tensorboard"
+  save_dir: "trig_rl/saves/"
+  save_freq: 1
+  save_model_only: true
+
+train:
+  trainer_type: "offline-dpo"
+  max_epochs: 2                           # epochs 3 and 4 of round 1
+  resolution: 1024
+  guidance_scale: 1.0
+  per_device_batch_size: 1
+  gradient_accumulation_steps: 2          # x4 processes = 8 pairs per optimizer step
+  beta: 2000.0
+  enable_gradient_checkpointing: true
+  seed: 43                                # a different shuffle from round 1's two epochs
+
+scheduler:
+  dynamics_type: "ODE"
+
+eval:
+  eval_freq: 0
+
+optimizers:
+  - name: default
+    learning_rate: 1.0e-4

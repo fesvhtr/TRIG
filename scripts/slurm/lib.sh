@@ -44,6 +44,32 @@ start_qwen_judge() {  # start_qwen_judge <model dir> <port> <log>  (sets SERVER_
   VLLM_JUDGE_FLAGS="--enable-prefix-caching --mamba-cache-mode align ${VLLM_JUDGE_EXTRA:-}" start_vllm_judge "$@"
 }
 
+# Qwen4-35B-A3B (FP8 checkpoint, our own cache), the judge and rewriter from 2026-12-08. Needs vLLM >= 0.36 (venv/jev4);
+# thinking is switched off per request with enable_thinking=false, as for Qwen3.8. The N-gram table (20 GB) sits in host RAM.
+QWEN4_REPO=Qwen/Qwen4-35B-A3B-FP8
+start_qwen4_judge() {  # start_qwen4_judge <model dir> <port> <log>  (sets SERVER_PID)
+  VLLM_ENGINE_READY_TIMEOUT_S=3600 vllm serve "$1" --host 127.0.0.1 --port "$2" --trust-remote-code --max-model-len 32768 \
+    --gpu-memory-utilization "${VLLM_GPU_UTIL:-0.90}" --limit-mm-per-prompt '{"image": 2}' --served-model-name "$1" \
+    --enable-prefix-caching --disable-flashinfer-autotune --kv-cache-dtype nvfp4 --attention-config.indexer_kv_dtype fp8 \
+    ${VLLM_JUDGE_EXTRA:-} > "$3" 2>&1 &
+  SERVER_PID=$!
+}
+
+# One switch for every script that serves the judge / rewriter: TRIG_JUDGE=qwen4 | qwen38 (default qwen38 until the
+# first Qwen4 scoring run has been read). Activates the right venv and sets JUDGE (model dir) and JUDGE_TAG; then call
+# start_judge <port> <log>. Scores of different judges must go to different directories (file names carry no judge name).
+judge_env() {
+  JUDGE_TAG="${TRIG_JUDGE:-qwen4}"
+  case "$JUDGE_TAG" in
+    qwen4)  trig_env jev4; JUDGE="${JUDGE:-$(snapshot_dir "$QWEN4_REPO")}" ;;
+    qwen38) trig_env jev;  JUDGE="${JUDGE:-$(qwen_27b_dir)}" ;;
+    *) echo "unknown TRIG_JUDGE=$JUDGE_TAG"; return 1 ;;
+  esac
+}
+start_judge() {  # start_judge <port> <log>  (after judge_env; sets SERVER_PID)
+  if [[ $JUDGE_TAG == qwen4 ]]; then start_qwen4_judge "$JUDGE" "$1" "$2"; else start_qwen_judge "$JUDGE" "$1" "$2"; fi
+}
+
 wait_healthy() {  # wait_healthy <port> <pid> <log> [max_tries=180]
   for _ in $(seq 1 "${4:-180}"); do
     curl -sf "http://127.0.0.1:$1/health" >/dev/null 2>&1 && return 0
